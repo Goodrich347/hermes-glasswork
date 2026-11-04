@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Hassan Tavangar
+
+name: hermes-glasswork
+label: Hermes Glasswork
+version: "1.0.0"
+manifest_version: 2
+api_version: 1
+description: "Frosted organic noise grain, dual specular refraction lights, and pure backdrop translucency for Hermes Desktop"
+author: Hassan Tavangar
+license: MIT
+homepage: https://github.com/Goodrich347/hermes-glasswork
+tags: [desktop, glass, appearance, theme, noise]
+requires_hermes: ">=0.21.3"
+category: desktop
+tier: community
+capabilities:
+  provides_tools: []
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []
