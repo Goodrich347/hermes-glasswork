@@ -32,7 +32,7 @@ Click the **Glass** button on the bottom-right status bar to open the settings p
 - **Translucency (Glass)**: Adjusts how much of your desktop background shines through (0% - 85%).
 - **Specular Lights**: **Add Light** for more highlights (up to 6), `×` to remove one, and tint each from cool to warm with **Color**.
 - **Place on Screen**: Position lights by dragging them on the window instead of using sliders.
-- **Presets**: Save your favorite setups with **+ New Preset** or switch between them instantly. New installs start with one starter preset, **Glasswork** (the author's own look); delete it and it stays gone. Presets from earlier versions still load.
+- **Presets**: Save your favorite setups with **+ New Preset** or switch between them instantly. New installs start with one starter preset, **Glasswork** (the author's own look); delete it and it stays gone. Each preset has a separate delete button, with a 6-second **Undo** for the last delete. Presets from earlier versions still load.
 
 ## Architecture & Compatibility
 

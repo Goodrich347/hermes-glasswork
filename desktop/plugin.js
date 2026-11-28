@@ -197,6 +197,51 @@ const DEFAULT_CONFIG = {
   composerGlass: true
 };
 
+/* Panel controls (sliders, preset delete). Kept even when every effect is
+   off, so the settings panel never loses its styling. */
+const PANEL_CSS = `
+    .hermes-ag-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.12);
+      outline: none;
+      cursor: pointer;
+      accent-color: var(--ui-accent, #0a84ff);
+      transition: background 0.15s ease;
+    }
+    .hermes-gw-preset-del {
+      color: rgba(255, 255, 255, 0.42);
+      background: transparent;
+      transition: color 0.12s ease, background-color 0.12s ease;
+    }
+    .hermes-gw-preset-del:hover {
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.2);
+    }
+
+    .hermes-ag-slider:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+    .hermes-ag-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #ffffff;
+      cursor: pointer;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+      border: none;
+      transition: transform 0.1s ease;
+    }
+    .hermes-ag-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+`;
+
 const MAX_LIGHTS = 6;
 
 /* Starter preset for first-time installs: the author's own "Glasswork" look.
@@ -338,7 +383,7 @@ function applyStyles(cfg) {
 
 
   if (translucency === 0 && noise === 0 && activeLights.length === 0 && !composerGlass) {
-    styleEl.textContent = '';
+    styleEl.textContent = PANEL_CSS;
     if (backdropEl) backdropEl.style.display = 'none';
     return;
   }
@@ -373,36 +418,7 @@ function applyStyles(cfg) {
     : '';
 
   styleEl.textContent = `
-    .hermes-ag-slider {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 100%;
-      height: 4px;
-      border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.12);
-      outline: none;
-      cursor: pointer;
-      accent-color: var(--ui-accent, #0a84ff);
-      transition: background 0.15s ease;
-    }
-    .hermes-ag-slider:hover {
-      background: rgba(255, 255, 255, 0.18);
-    }
-    .hermes-ag-slider::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 13px;
-      height: 13px;
-      border-radius: 50%;
-      background: #ffffff;
-      cursor: pointer;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
-      border: none;
-      transition: transform 0.1s ease;
-    }
-    .hermes-ag-slider::-webkit-slider-thumb:hover {
-      transform: scale(1.15);
-    }
+    ${PANEL_CSS}
 
     html, :root {
       background-color: transparent !important;
@@ -696,13 +712,39 @@ function saveUserPreset(name) {
   }
 }
 
-function deleteUserPreset(presetId, e) {
-  if (e) e.stopPropagation();
-  const next = $presets.get().filter(p => p.id !== presetId);
+/* Last deleted preset, kept for a few seconds so it can be restored with
+   Undo. Only the most recent delete is undoable. */
+const UNDO_MS = 6000;
+const $lastDeleted = atom(null);
+let undoTimer = 0;
+
+function savePresets(next) {
   $presets.set(next);
   if (pluginStorage) {
     pluginStorage.set(PRESETS_KEY, next);
   }
+}
+
+function deleteUserPreset(presetId, e) {
+  if (e) e.stopPropagation();
+  const list = $presets.get();
+  const index = list.findIndex(p => p.id === presetId);
+  if (index < 0) return;
+  savePresets(list.filter(p => p.id !== presetId));
+  clearTimeout(undoTimer);
+  $lastDeleted.set({ preset: list[index], index });
+  undoTimer = setTimeout(() => $lastDeleted.set(null), UNDO_MS);
+}
+
+function undoDeletePreset() {
+  const last = $lastDeleted.get();
+  if (!last) return;
+  clearTimeout(undoTimer);
+  $lastDeleted.set(null);
+  const list = $presets.get().filter(p => p.id !== last.preset.id);
+  const next = [...list];
+  next.splice(Math.min(last.index, next.length), 0, last.preset);
+  savePresets(next);
 }
 
 function LightControlSection({ title, lightKey, light, canRemove }) {
@@ -916,6 +958,7 @@ function LightControlSection({ title, lightKey, light, canRemove }) {
 function GlassSettingsPopover() {
   const cfg = useValue($config);
   const presets = useValue($presets);
+  const lastDeleted = useValue($lastDeleted);
   const open = useValue($popoverOpen);
   const setOpen = useCallback(next => $popoverOpen.set(Boolean(next)), []);
   const [savingPreset, setSavingPreset] = useState(false);
@@ -1049,8 +1092,32 @@ function GlassSettingsPopover() {
                       ]
                     }),
 
+                    /* Undo bar for the last deleted preset */
+                    lastDeleted && jsxs('div', {
+                      role: 'status',
+                      className: 'flex items-center justify-between gap-2 px-2 py-1 rounded-lg',
+                      style: { background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.08)', fontFamily: 'Space Grotesk, system-ui, sans-serif' },
+                      children: [
+                        jsx('span', {
+                          className: 'truncate text-white/60',
+                          style: { fontSize: 10.5 },
+                          children: `Deleted \u201c${lastDeleted.preset.name}\u201d`
+                        }),
+                        jsx('button', {
+                          type: 'button',
+                          onClick: () => {
+                            haptic?.('selection');
+                            undoDeletePreset();
+                          },
+                          className: 'font-semibold cursor-pointer hover:underline shrink-0',
+                          style: { fontSize: 10.5, color: 'var(--ui-accent, #0a84ff)' },
+                          children: 'Undo'
+                        })
+                      ]
+                    }),
+
                     /* Empty state */
-                    presets.length === 0 && !savingPreset && jsx('p', {
+                    presets.length === 0 && !savingPreset && !lastDeleted && jsx('p', {
                       className: 'text-[10.5px] leading-snug text-white/40 px-0.5 select-none',
                       style: { fontFamily: 'Space Grotesk, system-ui, sans-serif' },
                       children: 'Tune the sliders, then save your look as a preset.'
@@ -1060,26 +1127,37 @@ function GlassSettingsPopover() {
                     presets.length > 0 && jsx('div', {
                       className: 'flex flex-wrap gap-1',
                       children: presets.map(p => {
+                        /* Two sibling buttons, not a button inside a clickable
+                           pill: a near-miss on delete can no longer apply the
+                           preset, and the delete target is a full 18px square. */
                         return jsxs('div', {
-                          onClick: () => {
-                            haptic?.('selection');
-                            updateConfig(normalizeConfig(p.config));
-                          },
-                          className: cn(
-                            'group flex items-center gap-1 py-1 px-2 text-[10px] rounded-lg transition-all cursor-pointer font-medium border border-white/5',
-                            'bg-white/[0.05] text-white/70 hover:bg-white/[0.09] hover:text-white'
-                          ),
+                          className: 'group flex items-center rounded-lg border border-white/5 bg-white/[0.05] hover:bg-white/[0.08] transition-colors overflow-hidden',
                           children: [
-                            jsx('span', { className: 'truncate max-w-[80px]', children: p.name }),
                             jsx('button', {
                               type: 'button',
-                              title: 'Delete preset',
-                              onClick: (e) => deleteUserPreset(p.id, e),
-                              className: 'opacity-0 group-hover:opacity-100 hover:text-red-400 text-[10px] leading-none transition-opacity ml-0.5',
-                              children: '×'
+                              title: `Apply ${p.name}`,
+                              onClick: () => {
+                                haptic?.('selection');
+                                updateConfig(normalizeConfig(p.config));
+                              },
+                              className: 'truncate max-w-[96px] py-1 pl-2 pr-1.5 text-[10px] font-medium text-white/70 hover:text-white cursor-pointer',
+                              children: p.name
+                            }),
+                            jsx('button', {
+                              type: 'button',
+                              title: `Delete ${p.name}`,
+                              'aria-label': `Delete preset ${p.name}`,
+                              onClick: (e) => {
+                                haptic?.('selection');
+                                deleteUserPreset(p.id, e);
+                              },
+                              className: 'hermes-gw-preset-del',
+                              style: { width: 18, height: 18, marginRight: 2, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 6, cursor: 'pointer' },
+                              children: jsx('i', { className: 'codicon codicon-close', style: { fontSize: 10 } })
                             })
                           ]
                         }, p.id);
+
                       })
                     })
                   ]
@@ -1283,7 +1361,7 @@ function GlassSettingsPopover() {
 export default {
   id: PLUGIN_ID,
   name: 'Hermes Glasswork',
-  version: '1.2.1',
+  version: '1.2.2',
   description: 'Full-Window Seamless Frosted Grain, Specular Lights & Pure Translucency for Hermes Desktop.',
   register(ctx) {
     if (!isMainChatWindow()) {
@@ -1347,6 +1425,8 @@ export default {
 
     ctx.onDispose(() => {
       stopLightPlacer();
+      clearTimeout(undoTimer);
+      $lastDeleted.set(null);
       releaseGrainTiles();
         const styleEl = document.getElementById(STYLE_ELEMENT_ID);
       if (styleEl) styleEl.remove();
