@@ -1,18 +1,19 @@
 # 💎 Hermes Glasswork
 
-Frosted organic noise grain, dual specular refraction lights, and pure window translucency for Hermes Desktop.
+Frosted organic film grain, colored specular lights you place by hand, and pure window translucency for Hermes Desktop.
 
 Give Hermes Desktop an organic, frosted-glass atmosphere inspired by VisionOS and high-end glassmorphism design.
 
 ## Features
 
 - **Non-Repeating Film Grain**: Two independently generated random grain tiles with coprime sizes stack into a pattern with no visible repetition, across the entire chat window and status bar.
-- **Grain Tone & Size**: Choose `Mixed`, `Light`, or `Dark` grain, and scale it from fine (`0.5×`) to coarse film grain (`3×`). Coarse grain is re-rendered soft, not stretched.
-- **Dual Specular Light Points**: Two independent, customizable light refraction sources (`Light Point 1` & `Light Point 2`) with live `Pos X`, `Pos Y`, `Radius`, and `Intensity` controls.
+- **Grain Tone & Size**: Choose `Mixed`, `Light`, or `Dark` grain, and scale it from fine (`0.5×`) to coarse film grain (`3×`). Grain renders at your display's native resolution; coarse sizes are built from real, irregular particles instead of stretched pixels.
+- **Specular Lights**: Up to six independent light points with `Pos X`, `Pos Y`, `Radius`, `Intensity`, and a cool-to-warm `Color` control. Each light fades on a smooth bell curve, so there's no visible edge.
+- **Place on Screen**: Drag lights directly on the window, scroll over a light to resize it, `Esc` to finish.
 - **Pure Non-Breaking Translucency**: Thins chrome layers without breaking window alpha channels or washing out contrast.
 - **Custom User Presets**: Create, save, name, and delete your own visual presets with one click.
 - **Frosted Input Dock**: Optional glass styling for the composer area with specular rim lighting.
-- **Native Integration**: Seamless status bar chip and Command Palette command (`Hermes Glasswork Settings`).
+- **Native Integration**: Status bar chip plus Command Palette commands (`Hermes Glasswork Settings`, `Hermes Glasswork: Place Lights on Screen`).
 
 ## Installation
 
@@ -29,8 +30,9 @@ Click the **Glass** button on the bottom-right status bar to open the settings p
 - **Grain Tone**: `Mixed` (light + dark specks), `Light` (frosted), or `Dark` (deep).
 - **Grain Size**: Grain scale from `0.5×` to `3×`.
 - **Translucency (Glass)**: Adjusts how much of your desktop background shines through (0% - 85%).
-- **Specular Lights**: Toggle Light Point 1 and Light Point 2 to position atmospheric highlights across your workspace.
-- **Presets**: Save your favorite setups with **+ New Preset** or switch between configurations instantly.
+- **Specular Lights**: **Add Light** for more highlights (up to 6), `×` to remove one, and tint each from cool to warm with **Color**.
+- **Place on Screen**: Position lights by dragging them on the window instead of using sliders.
+- **Presets**: Save your favorite setups with **+ New Preset** or switch between them instantly. No built-in presets — the list is yours. Presets from earlier versions still load.
 
 ## Architecture & Compatibility
 

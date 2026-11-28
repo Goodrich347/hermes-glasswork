@@ -40,49 +40,99 @@ const GRAIN_TILE_A = 256;
 const GRAIN_TILE_B = 331;
 const grainCache = {};
 
-function makeGrainTile(size, rgb, scale) {
+/* Grain is rendered at the display's physical resolution (devicePixelRatio),
+   never stretched:
+   - fine sizes are true per-pixel noise;
+   - coarse sizes are built from real particles: round, varied in size,
+     some clumped into irregular grains, drawn anti-aliased at native
+     resolution over a faint micro-grain layer so the texture keeps detail.
+   Particles near an edge are also drawn wrapped, so tiles join seamlessly. */
+function makeGrainTile(sizeCss, rgb, scale, dpr) {
   return new Promise(resolve => {
     try {
-      const noise = document.createElement('canvas');
-      noise.width = size;
-      noise.height = size;
-      const n2d = noise.getContext('2d');
-      if (!n2d) return resolve(null);
-      const img = n2d.createImageData(size, size);
+      const px = Math.max(1, Math.round(sizeCss * dpr));
+      const canvas = document.createElement('canvas');
+      canvas.width = px;
+      canvas.height = px;
+      const g = canvas.getContext('2d');
+      if (!g) return resolve(null);
+
+      // Grain diameter in physical pixels.
+      const diameter = scale * dpr;
+      const micro = diameter <= 1.6 ? 1 : 0.45;
+
+      // Micro-grain: per-pixel noise (the whole texture at fine sizes).
+      const img = g.createImageData(px, px);
       const d = img.data;
       for (let i = 0; i < d.length; i += 4) {
         const r = Math.random();
         d[i] = rgb;
         d[i + 1] = rgb;
         d[i + 2] = rgb;
-        d[i + 3] = Math.round(r * r * r * 255);
+        d[i + 3] = Math.round(r * r * r * 255 * micro);
       }
-      n2d.putImageData(img, 0, 0);
+      g.putImageData(img, 0, 0);
 
-      let out = noise;
-      if (scale > 1) {
-        // Coarse grain is re-rendered, not stretched: upscale smoothly and
-        // soften so specks read as film grain instead of pixel squares.
-        // Drawn from a 3x3 wrap so the blur never fades at tile edges.
-        const outSize = Math.round(size * scale);
-        const wrap = document.createElement('canvas');
-        wrap.width = outSize * 3;
-        wrap.height = outSize * 3;
-        const w2d = wrap.getContext('2d');
-        w2d.imageSmoothingEnabled = true;
-        w2d.imageSmoothingQuality = 'high';
-        for (let y = 0; y < 3; y++) {
-          for (let x = 0; x < 3; x++) w2d.drawImage(noise, x * outSize, y * outSize, outSize, outSize);
+      if (diameter > 1.6) {
+        const radius = diameter / 2;
+        // Particles go on their own layer, softened by a sub-grain blur
+        // (well under one grain radius: edges lose the stamped look, the
+        // grain stays sharp), then composited from a 3x3 wrap so the blur
+        // never fades at tile edges.
+        const layer = document.createElement('canvas');
+        layer.width = px;
+        layer.height = px;
+        const p2d = layer.getContext('2d');
+        p2d.fillStyle = `rgb(${rgb}, ${rgb}, ${rgb})`;
+        // ~85% coverage regardless of grain size: dense, overlapping grain.
+        const count = Math.round((px * px * 0.85) / (Math.PI * radius * radius));
+        const grainAt = (x, y, rx, ry, rot) => {
+          for (const ox of [0, -px, px]) {
+            if (ox !== 0 && (x + ox < -rx || x + ox > px + rx)) continue;
+            for (const oy of [0, -px, px]) {
+              if (oy !== 0 && (y + oy < -rx || y + oy > px + rx)) continue;
+              p2d.beginPath();
+              p2d.ellipse(x + ox, y + oy, rx, ry, rot, 0, Math.PI * 2);
+              p2d.fill();
+            }
+          }
+        };
+        for (let i = 0; i < count; i++) {
+          const x = Math.random() * px;
+          const y = Math.random() * px;
+          // Skewed size spread: many small grains, a few large ones.
+          const u = Math.random();
+          const r = Math.max(0.6, radius * (0.4 + u * u * 1.3));
+          // Irregular, not round: random aspect + rotation.
+          const aspect = 0.62 + Math.random() * 0.38;
+          const rot = Math.random() * Math.PI;
+          // Wide tonal spread, mostly faint: reads as film, not confetti.
+          p2d.globalAlpha = 0.1 + Math.pow(Math.random(), 1.5) * 0.42;
+          grainAt(x, y, r, r * aspect, rot);
+          // ~1 in 3 grains is a clump of 2-3 overlapping particles.
+          if (Math.random() < 0.33) {
+            const n = 1 + (Math.random() < 0.4 ? 1 : 0);
+            for (let k = 0; k < n; k++) {
+              const ang = Math.random() * Math.PI * 2;
+              const dist = r * (0.6 + Math.random() * 0.6);
+              const rr = r * (0.5 + Math.random() * 0.45);
+              grainAt(x + Math.cos(ang) * dist, y + Math.sin(ang) * dist, rr, rr * (0.65 + Math.random() * 0.35), Math.random() * Math.PI);
+            }
+          }
         }
-        out = document.createElement('canvas');
-        out.width = outSize;
-        out.height = outSize;
-        const o2d = out.getContext('2d');
-        o2d.filter = `blur(${(0.3 * scale).toFixed(2)}px) contrast(1.35)`;
-        o2d.drawImage(wrap, -outSize, -outSize);
+        const wrap = document.createElement('canvas');
+        wrap.width = px * 3;
+        wrap.height = px * 3;
+        const w2d = wrap.getContext('2d');
+        for (let yy = 0; yy < 3; yy++) {
+          for (let xx = 0; xx < 3; xx++) w2d.drawImage(layer, xx * px, yy * px);
+        }
+        g.filter = `blur(${Math.min(0.9, 0.12 * diameter + 0.2).toFixed(2)}px)`;
+        g.drawImage(wrap, -px, -px);
+        g.filter = 'none';
       }
       // Blob URLs keep the stylesheet tiny, so slider drags stay smooth.
-      out.toBlob(blob => resolve(blob ? URL.createObjectURL(blob) : null), 'image/png');
+      canvas.toBlob(blob => resolve(blob ? URL.createObjectURL(blob) : null), 'image/png');
     } catch {
       resolve(null);
     }
@@ -94,7 +144,8 @@ function makeGrainTile(size, rgb, scale) {
 let lastReadyGrain = null;
 
 function grainLayers(tone, scale) {
-  const key = `${tone}@${scale}`;
+  const dpr = clamp(Math.round((typeof window !== 'undefined' && window.devicePixelRatio) || 1), 1, 3);
+  const key = `${tone}@${scale}@${dpr}`;
   const entry = grainCache[key];
   if (entry && entry.ready) return entry;
   if (!entry && typeof document !== 'undefined') {
@@ -102,8 +153,8 @@ function grainLayers(tone, scale) {
     const a = tone === 'dark' ? 0 : 255;
     const b = tone === 'light' ? 255 : 0;
     Promise.all([
-      makeGrainTile(GRAIN_TILE_A, a, scale),
-      makeGrainTile(GRAIN_TILE_B, b, scale)
+      makeGrainTile(GRAIN_TILE_A, a, scale, dpr),
+      makeGrainTile(GRAIN_TILE_B, b, scale, dpr)
     ]).then(([tileA, tileB]) => {
       if (!tileA || !tileB) return;
       grainCache[key] = { ready: true, tone, scale, tileA, tileB };
@@ -139,54 +190,83 @@ const DEFAULT_CONFIG = {
   noise: 28,
   noiseTone: 'mixed',
   grainSize: 100,
-  light1: {
-    enabled: true,
-    x: 50,
-    y: 0,
-    radius: 75,
-    intensity: 14
-  },
-  light2: {
-    enabled: false,
-    x: 80,
-    y: 80,
-    radius: 60,
-    intensity: 10
-  },
+  lights: [
+    { id: 'l1', enabled: true, x: 50, y: 0, radius: 75, intensity: 14, temp: 0 },
+    { id: 'l2', enabled: false, x: 80, y: 80, radius: 60, intensity: 10, temp: 0 }
+  ],
   composerGlass: true
 };
 
-const DEFAULT_PRESETS = [
-  {
-    id: 'visionos',
-    name: 'VisionOS',
-    config: {
-      translucency: 45,
-      noise: 28,
-      light1: { enabled: true, x: 50, y: 0, radius: 75, intensity: 14 },
-      light2: { enabled: false, x: 80, y: 80, radius: 60, intensity: 10 },
-      composerGlass: true
-    }
-  },
-  {
-    id: 'sandblast',
-    name: 'Sandblast',
-    config: {
-      translucency: 35,
-      noise: 45,
-      light1: { enabled: true, x: 25, y: 0, radius: 65, intensity: 16 },
-      light2: { enabled: true, x: 85, y: 20, radius: 55, intensity: 12 },
-      composerGlass: true
-    }
+const MAX_LIGHTS = 6;
+
+/* Configs and presets saved before v1.2 stored exactly two lights as
+   light1 / light2. Fold them into the lights list so old presets still load. */
+function normalizeConfig(cfg) {
+  if (!cfg || typeof cfg !== 'object') return cfg;
+  const out = { ...cfg };
+  if (!Array.isArray(out.lights)) {
+    const legacy = [cfg.light1, cfg.light2]
+      .map((l, i) => (l && typeof l === 'object' ? { temp: 0, ...l, id: `l${i + 1}` } : null))
+      .filter(Boolean);
+    if (legacy.length) out.lights = legacy;
   }
-];
+  delete out.light1;
+  delete out.light2;
+  if (Array.isArray(out.lights)) {
+    out.lights = out.lights
+      .filter(l => l && typeof l === 'object')
+      .slice(0, MAX_LIGHTS)
+      .map((l, i) => ({ temp: 0, ...l, id: String(l.id || `l${i + 1}`) }));
+  }
+  return out;
+}
+
+
 
 const CONFIG_KEY = 'hermes_glasswork_config';
 const PRESETS_KEY = 'hermes_glasswork_user_presets';
 
+const PLACER_ID = 'hermes-glasswork-placer';
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/* Light colour from a temperature value: -100 cool blue, 0 neutral white,
+   +100 warm amber. */
+function lightRGB(temp) {
+  const t = clamp(Number(temp) || 0, -100, 100) / 100;
+  const target = t >= 0 ? [255, 190, 130] : [150, 195, 255];
+  const k = Math.abs(t);
+  return target.map(c => Math.round(255 + (c - 255) * k));
+}
+
+/* Smooth light falloff. A two-stop gradient fades linearly and ends in a
+   visible ring (the eye catches the sudden slope change). Instead the alpha
+   follows a bell curve, (1 - t^2)^3: flat at the core, soft through the
+   middle, and with zero slope at the edge, so the glow melts into the glass
+   with no boundary. Sampled into 16 stops. */
+const FALLOFF_STOPS = 16;
+
+function lightGradient(l, alpha) {
+  const [r, g, b] = lightRGB(l.temp);
+  const radius = clamp(Number(l.radius) || 0, 1, 200);
+  const stops = [];
+  for (let i = 0; i <= FALLOFF_STOPS; i++) {
+    const t = i / FALLOFF_STOPS;
+    const a = alpha * Math.pow(1 - t * t, 3);
+    stops.push(`rgba(${r}, ${g}, ${b}, ${a.toFixed(4)}) ${(t * radius).toFixed(2)}%`);
+  }
+  return `radial-gradient(circle at ${l.x}% ${l.y}%, ${stops.join(', ')})`;
+}
+
+function lightTempLabel(temp) {
+  const t = Number(temp) || 0;
+  if (t === 0) return 'Neutral';
+  return `${t > 0 ? 'Warm' : 'Cool'} ${Math.abs(t)}`;
+}
+
 const $config = atom(DEFAULT_CONFIG);
 const $popoverOpen = atom(false);
-const $presets = atom(DEFAULT_PRESETS);
+const $presets = atom([]);
 let pluginStorage = null;
 
 function isMainChatWindow() {
@@ -227,17 +307,16 @@ function applyStyles(cfg) {
   }
 
   const backdropEl = ensureBackdropElement();
-  const { translucency, noise, light1, light2, composerGlass } = cfg;
+  const { translucency, noise, composerGlass } = cfg;
+  const activeLights = (cfg.lights || []).filter(l => l?.enabled && (l.intensity || 0) > 0);
   const noiseTone = ['mixed', 'light', 'dark'].includes(cfg.noiseTone) ? cfg.noiseTone : 'mixed';
   const grainScale = Math.max(50, Math.min(300, Number(cfg.grainSize) || 100)) / 100;
   const grain = grainLayers(noiseTone, grainScale);
-  const tileA = Math.round(GRAIN_TILE_A * grainScale);
-  const tileB = Math.round(GRAIN_TILE_B * grainScale);
+  const tileA = GRAIN_TILE_A;
+  const tileB = GRAIN_TILE_B;
 
-  const hasLight1 = light1?.enabled && (light1.intensity || 0) > 0;
-  const hasLight2 = light2?.enabled && (light2.intensity || 0) > 0;
 
-  if (translucency === 0 && noise === 0 && !hasLight1 && !hasLight2 && !composerGlass) {
+  if (translucency === 0 && noise === 0 && activeLights.length === 0 && !composerGlass) {
     styleEl.textContent = '';
     if (backdropEl) backdropEl.style.display = 'none';
     return;
@@ -250,13 +329,8 @@ function applyStyles(cfg) {
 
   // Build radial gradients for enabled light spots
   const gradients = [];
-  if (hasLight1) {
-    const l1Alpha = (Math.max(0, Math.min(35, light1.intensity)) / 100).toFixed(2);
-    gradients.push(`radial-gradient(circle at ${light1.x}% ${light1.y}%, rgba(255, 255, 255, ${l1Alpha}) 0%, transparent ${light1.radius}%)`);
-  }
-  if (hasLight2) {
-    const l2Alpha = (Math.max(0, Math.min(35, light2.intensity)) / 100).toFixed(2);
-    gradients.push(`radial-gradient(circle at ${light2.x}% ${light2.y}%, rgba(255, 255, 255, ${l2Alpha}) 0%, transparent ${light2.radius}%)`);
+  for (const l of activeLights) {
+    gradients.push(lightGradient(l, clamp(l.intensity, 0, 35) / 100));
   }
 
   const gradientRule = gradients.length > 0
@@ -346,7 +420,7 @@ function applyStyles(cfg) {
       ${grain
         ? `background-image: url('${grain.tileA}'), url('${grain.tileB}') !important;
       background-size: ${tileA}px ${tileA}px, ${tileB}px ${tileB}px !important;
-      background-position: 0 0, ${Math.round(97 * grainScale)}px ${Math.round(53 * grainScale)}px !important;
+      background-position: 0 0, 97px 53px !important;
       mix-blend-mode: normal !important;`
         : `background-image: url('${NOISE_DATA_URI}') !important;
       background-size: ${Math.round(128 * grainScale)}px ${Math.round(128 * grainScale)}px !important;
@@ -385,20 +459,204 @@ function applyStyles(cfg) {
   `;
 }
 
-function updateConfig(patch) {
+function updateConfig(patch, persist = true) {
   const current = $config.get();
   const next = { ...current, ...patch };
   $config.set(next);
-  if (pluginStorage) {
+  if (persist && pluginStorage) {
     pluginStorage.set(CONFIG_KEY, next);
   }
   applyStyles(next);
 }
 
-function updateLight(lightKey, patch) {
-  const current = $config.get();
-  const nextLight = { ...current[lightKey], ...patch };
-  updateConfig({ [lightKey]: nextLight });
+function persistConfig() {
+  if (pluginStorage) pluginStorage.set(CONFIG_KEY, $config.get());
+}
+
+function getLight(id) {
+  return ($config.get().lights || []).find(l => l.id === id);
+}
+
+function updateLight(id, patch, persist = true) {
+  const lights = ($config.get().lights || []).map(l => (l.id === id ? { ...l, ...patch } : l));
+  updateConfig({ lights }, persist);
+}
+
+/* New lights land where they're easy to spot: cycling through spots that
+   avoid the existing ones, neutral colour, medium size. */
+const NEW_LIGHT_SPOTS = [[20, 20], [80, 25], [50, 55], [15, 80], [85, 80], [50, 10]];
+
+function addLight() {
+  const lights = $config.get().lights || [];
+  if (lights.length >= MAX_LIGHTS) return null;
+  const taken = new Set(lights.map(l => `${l.x},${l.y}`));
+  const [x, y] = NEW_LIGHT_SPOTS.find(([sx, sy]) => !taken.has(`${sx},${sy}`)) || [50, 50];
+  const light = { id: `l${Date.now().toString(36)}`, enabled: true, x, y, radius: 60, intensity: 14, temp: 0 };
+  updateConfig({ lights: [...lights, light] });
+  return light.id;
+}
+
+function removeLight(id) {
+  updateConfig({ lights: ($config.get().lights || []).filter(l => l.id !== id) });
+}
+
+/* Place Lights: a full-window layer with a draggable handle per enabled
+   light. Drag to move, scroll over a handle to resize, click empty space to
+   move the active light there. Esc or Done exits. Writes are coalesced to one
+   style update per frame and persisted once on release. */
+let placerCleanup = null;
+
+function stopLightPlacer() {
+  if (placerCleanup) placerCleanup();
+}
+
+function startLightPlacer() {
+  if (typeof document === 'undefined' || placerCleanup) return;
+  const start = $config.get();
+  if (!(start.lights || []).some(l => l.enabled)) {
+    const first = (start.lights || [])[0];
+    if (first) updateLight(first.id, { enabled: true });
+    else addLight();
+  }
+  const placed = ($config.get().lights || []).map((l, i) => ({ id: l.id, label: String(i + 1) }));
+
+  const font = 'Space Grotesk, system-ui, sans-serif';
+  const root = document.createElement('div');
+  root.id = PLACER_ID;
+  root.style.cssText = 'position:fixed;inset:0;z-index:2147483600;cursor:crosshair;background:rgba(0,0,0,0.001);touch-action:none;';
+
+  const hint = document.createElement('div');
+  hint.style.cssText = `position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 6px 6px 14px;border-radius:999px;background:rgba(22,25,32,0.92);border:1px solid rgba(255,255,255,0.12);box-shadow:0 10px 30px rgba(0,0,0,0.35);color:rgba(255,255,255,0.82);font:500 11.5px ${font};cursor:default;user-select:none;`;
+  const hintText = document.createElement('span');
+  hintText.textContent = 'Drag lights · Scroll to resize · Esc to finish';
+  const done = document.createElement('button');
+  done.type = 'button';
+  done.textContent = 'Done';
+  done.style.cssText = `padding:4px 12px;border-radius:999px;border:0;background:var(--ui-accent, #0a84ff);color:#fff;font:600 11px ${font};cursor:pointer;`;
+  hint.append(hintText, done);
+  root.appendChild(hint);
+
+  const handles = {};
+  let active = (($config.get().lights || []).find(l => l.enabled) || {}).id;
+  let dragging = null;
+  let pending = null;
+  let raf = 0;
+
+  const flush = () => {
+    raf = 0;
+    if (!pending) return;
+    const { key, patch } = pending;
+    pending = null;
+    updateLight(key, patch, false);
+    render();
+  };
+  const queue = (key, patch) => {
+    pending = { key, patch: { ...(pending && pending.key === key ? pending.patch : {}), ...patch } };
+    if (!raf) raf = requestAnimationFrame(flush);
+  };
+  const pointToPct = e => ({
+    x: clamp(Math.round((e.clientX / window.innerWidth) * 100), 0, 100),
+    y: clamp(Math.round((e.clientY / window.innerHeight) * 100), 0, 100)
+  });
+
+  for (const { id: key, label } of placed) {
+    const h = document.createElement('div');
+    h.setAttribute('role', 'slider');
+    h.setAttribute('aria-label', `Light Point ${label}`);
+    h.style.cssText = `position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 11px ${font};color:rgba(0,0,0,0.75);cursor:grab;box-shadow:0 0 0 2px rgba(255,255,255,0.9),0 0 0 6px rgba(255,255,255,0.18),0 6px 18px rgba(0,0,0,0.4);transition:box-shadow .15s ease;`;
+    h.textContent = label;
+    h.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      dragging = key;
+      active = key;
+      try { h.setPointerCapture(e.pointerId); } catch {}
+      h.style.cursor = 'grabbing';
+      render();
+    });
+    h.addEventListener('pointermove', e => {
+      if (dragging !== key) return;
+      queue(key, pointToPct(e));
+    });
+    const release = e => {
+      if (dragging !== key) return;
+      dragging = null;
+      try { h.releasePointerCapture(e.pointerId); } catch {}
+      h.style.cursor = 'grab';
+      flush();
+      persistConfig();
+    };
+    h.addEventListener('pointerup', release);
+    h.addEventListener('pointercancel', release);
+    h.addEventListener('wheel', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      active = key;
+      const l = getLight(key);
+      if (!l) return;
+      const step = e.deltaY < 0 ? 3 : -3;
+      queue(key, { radius: clamp((pending?.patch?.radius ?? l.radius) + step, 20, 120) });
+      clearTimeout(h._persistTimer);
+      h._persistTimer = setTimeout(() => {
+        flush();
+        persistConfig();
+      }, 400);
+    }, { passive: false });
+    handles[key] = h;
+    root.appendChild(h);
+  }
+
+  function render() {
+    for (const { id: key } of placed) {
+      const l = getLight(key);
+      const h = handles[key];
+      if (!l?.enabled) {
+        h.style.display = 'none';
+        continue;
+      }
+      const [r, g, b] = lightRGB(l.temp);
+      h.style.display = 'flex';
+      h.style.left = `clamp(18px, ${l.x}%, calc(100% - 18px))`;
+      h.style.top = `clamp(18px, ${l.y}%, calc(100% - 18px))`;
+      h.style.background = `rgb(${r}, ${g}, ${b})`;
+      h.style.boxShadow = key === active
+        ? '0 0 0 2px #fff,0 0 0 7px var(--ui-accent, #0a84ff),0 6px 18px rgba(0,0,0,0.4)'
+        : '0 0 0 2px rgba(255,255,255,0.9),0 0 0 6px rgba(255,255,255,0.18),0 6px 18px rgba(0,0,0,0.4)';
+    }
+  }
+
+  root.addEventListener('pointerdown', e => {
+    if (e.target !== root) return;
+    if (!getLight(active)?.enabled) return;
+    updateLight(active, pointToPct(e), true);
+    render();
+  });
+
+  const onKey = e => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      stopLightPlacer();
+    }
+  };
+  done.addEventListener('click', e => {
+    e.stopPropagation();
+    stopLightPlacer();
+  });
+  hint.addEventListener('pointerdown', e => e.stopPropagation());
+  window.addEventListener('keydown', onKey, true);
+
+  document.body.appendChild(root);
+  render();
+
+  placerCleanup = () => {
+    if (raf) cancelAnimationFrame(raf);
+    flush();
+    persistConfig();
+    window.removeEventListener('keydown', onKey, true);
+    root.remove();
+    placerCleanup = null;
+  };
 }
 
 function saveUserPreset(name) {
@@ -426,7 +684,7 @@ function deleteUserPreset(presetId, e) {
   }
 }
 
-function LightControlSection({ title, lightKey, light }) {
+function LightControlSection({ title, lightKey, light, canRemove }) {
   const isEnabled = Boolean(light?.enabled);
 
   return jsxs('div', {
@@ -444,18 +702,36 @@ function LightControlSection({ title, lightKey, light }) {
             className: 'flex items-center gap-1.5',
             children: [
               jsx('div', {
-                className: cn(
-                  'w-2 h-2 rounded-full transition-colors',
-                  isEnabled ? 'bg-(--ui-accent, #0a84ff) shadow-[0_0_8px_var(--ui-accent,#0a84ff)]' : 'bg-white/20'
-                )
+                className: cn('w-2 h-2 rounded-full transition-colors', !isEnabled && 'bg-white/20'),
+                style: isEnabled
+                  ? (() => {
+                      const [r, g, b] = lightRGB(light.temp);
+                      return { background: `rgb(${r}, ${g}, ${b})`, boxShadow: `0 0 8px rgba(${r}, ${g}, ${b}, 0.9)` };
+                    })()
+                  : undefined
               }),
               jsx('span', { className: 'text-[11px] font-semibold text-white/90', children: title })
             ]
+          }),
+          jsxs('div', {
+            className: 'flex items-center gap-1.5',
+            children: [
+          canRemove && jsx('button', {
+            type: 'button',
+            title: `Remove ${title}`,
+            'aria-label': `Remove ${title}`,
+            onClick: () => {
+              haptic?.('selection');
+              removeLight(lightKey);
+            },
+            className: 'w-4 h-4 inline-flex items-center justify-center rounded text-white/35 hover:text-white hover:bg-white/[0.1] transition-colors cursor-pointer',
+            children: jsx('i', { className: 'codicon codicon-close text-[10px]' })
           }),
           jsx('button', {
             type: 'button',
             role: 'switch',
             'aria-checked': isEnabled,
+            'aria-label': `${title} on/off`,
             onClick: () => {
               haptic?.('selection');
               updateLight(lightKey, { enabled: !isEnabled });
@@ -470,6 +746,8 @@ function LightControlSection({ title, lightKey, light }) {
                 isEnabled ? 'translate-x-3' : 'translate-x-0'
               )
             })
+          })
+            ]
           })
         ]
       }),
@@ -576,6 +854,37 @@ function LightControlSection({ title, lightKey, light }) {
                 ]
               })
             ]
+          }),
+
+          /* Colour temperature: cool -> neutral -> warm */
+          jsxs('div', {
+            className: 'flex flex-col gap-1',
+            children: [
+              jsxs('div', {
+                className: 'flex items-center justify-between text-[10px]',
+                children: [
+                  jsx('span', { className: 'text-white/60 font-medium', children: 'Color' }),
+                  jsx('button', {
+                    type: 'button',
+                    title: 'Reset to neutral',
+                    onClick: () => updateLight(lightKey, { temp: 0 }),
+                    className: 'text-white/80 font-mono text-[10px] cursor-pointer hover:text-white',
+                    children: lightTempLabel(light.temp)
+                  })
+                ]
+              }),
+              jsx('input', {
+                type: 'range',
+                min: -100,
+                max: 100,
+                step: 5,
+                value: Number(light.temp) || 0,
+                onChange: e => updateLight(lightKey, { temp: Number(e.target.value) }),
+                className: 'hermes-ag-slider',
+                'aria-label': `${title} color temperature`,
+                style: { background: 'linear-gradient(90deg, rgb(150, 195, 255), #ffffff 50%, rgb(255, 190, 130))' }
+              })
+            ]
           })
         ]
       })
@@ -606,13 +915,13 @@ function GlassSettingsPopover() {
     }
   };
 
-  return jsx(Popover, {
+  return jsxs(Popover, {
     open,
     onOpenChange: setOpen,
     children: [
       jsx(PopoverTrigger, {
         asChild: true,
-        children: jsx('button', {
+        children: jsxs('button', {
           type: 'button',
           title: 'Hermes Glasswork',
           'aria-label': 'Hermes Glasswork',
@@ -724,10 +1033,9 @@ function GlassSettingsPopover() {
                       className: 'flex flex-wrap gap-1',
                       children: presets.map(p => {
                         return jsxs('div', {
-                          key: p.id,
                           onClick: () => {
                             haptic?.('selection');
-                            updateConfig(p.config);
+                            updateConfig(normalizeConfig(p.config));
                           },
                           className: cn(
                             'group flex items-center gap-1 py-1 px-2 text-[10px] rounded-lg transition-all cursor-pointer font-medium border border-white/5',
@@ -743,7 +1051,7 @@ function GlassSettingsPopover() {
                               children: '×'
                             })
                           ]
-                        });
+                        }, p.id);
                       })
                     })
                   ]
@@ -849,27 +1157,59 @@ function GlassSettingsPopover() {
                   ]
                 }),
 
-                /* Specular Lights Section (Light 1 and Light 2) */
+                /* Specular Lights Section (any number of lights, up to MAX_LIGHTS) */
                 jsxs('div', {
                   className: 'flex flex-col gap-2 pt-2 border-t border-white/[0.06]',
                   children: [
-                    jsx('span', {
-                      className: 'text-[10px] font-medium tracking-wider uppercase text-white/40 px-0.5',
-                      children: 'Specular Lights'
+                    jsxs('div', {
+                      className: 'flex items-center justify-between px-0.5',
+                      children: [
+                        jsx('span', {
+                          className: 'text-[10px] font-medium tracking-wider uppercase text-white/40',
+                          children: 'Specular Lights'
+                        }),
+                        jsxs('button', {
+                          type: 'button',
+                          onClick: () => {
+                            haptic?.('selection');
+                            setOpen(false);
+                            setTimeout(startLightPlacer, 60);
+                          },
+                          className: 'inline-flex items-center gap-1 text-[10.5px] font-medium text-white/70 hover:text-white px-2 py-0.5 rounded-md bg-white/[0.06] hover:bg-white/[0.12] transition-colors cursor-pointer',
+                          children: [
+                            jsx('i', { className: 'codicon codicon-move text-[11px]' }),
+                            'Place on Screen'
+                          ]
+                        })
+                      ]
                     }),
 
-                    /* Light Source 1 */
-                    jsx(LightControlSection, {
-                      title: 'Light Point 1',
-                      lightKey: 'light1',
-                      light: cfg.light1
-                    }),
+                    /* One card per light */
+                    ...(cfg.lights || []).map((l, i) => jsx(LightControlSection, {
+                      title: `Light Point ${i + 1}`,
+                      lightKey: l.id,
+                      light: l,
+                      canRemove: true
+                    }, l.id)),
 
-                    /* Light Source 2 */
-                    jsx(LightControlSection, {
-                      title: 'Light Point 2',
-                      lightKey: 'light2',
-                      light: cfg.light2
+                    /* Add Light */
+                    jsxs('button', {
+                      type: 'button',
+                      disabled: (cfg.lights || []).length >= MAX_LIGHTS,
+                      onClick: () => {
+                        haptic?.('selection');
+                        addLight();
+                      },
+                      className: cn(
+                        'flex items-center justify-center gap-1.5 py-1.5 rounded-xl text-[11px] font-medium border border-dashed transition-colors',
+                        (cfg.lights || []).length >= MAX_LIGHTS
+                          ? 'border-white/[0.06] text-white/25 cursor-not-allowed'
+                          : 'border-white/[0.14] text-white/65 hover:text-white hover:border-white/30 hover:bg-white/[0.04] cursor-pointer'
+                      ),
+                      children: [
+                        jsx('i', { className: 'codicon codicon-add text-[11px]' }),
+                        (cfg.lights || []).length >= MAX_LIGHTS ? `Max ${MAX_LIGHTS} lights` : 'Add Light'
+                      ]
                     })
                   ]
                 }),
@@ -915,24 +1255,24 @@ function GlassSettingsPopover() {
 export default {
   id: PLUGIN_ID,
   name: 'Hermes Glasswork',
-  version: '1.1.0',
+  version: '1.2.0',
   description: 'Full-Window Seamless Frosted Grain, Specular Lights & Pure Translucency for Hermes Desktop.',
   register(ctx) {
     if (!isMainChatWindow()) {
       document.getElementById(STYLE_ELEMENT_ID)?.remove();
       document.getElementById(BACKDROP_ELEMENT_ID)?.remove();
-      return;
+        return;
     }
 
     pluginStorage = ctx.storage;
 
     const savedConfig = ctx.storage?.get?.(CONFIG_KEY, null);
     if (savedConfig && typeof savedConfig === 'object') {
-      $config.set({ ...DEFAULT_CONFIG, ...savedConfig });
+      $config.set({ ...DEFAULT_CONFIG, ...normalizeConfig(savedConfig) });
     }
 
     const savedPresets = ctx.storage?.get?.(PRESETS_KEY, null);
-    if (savedPresets && Array.isArray(savedPresets) && savedPresets.length > 0) {
+    if (Array.isArray(savedPresets)) {
       $presets.set(savedPresets);
     }
 
@@ -960,9 +1300,25 @@ export default {
       }
     });
 
+    ctx.register({
+      id: PLUGIN_ID + '-place-cmd',
+      area: PALETTE_AREA,
+      data: {
+        id: 'hermes-glasswork.place-lights',
+        label: 'Hermes Glasswork: Place Lights on Screen',
+        keywords: ['glass', 'light', 'place', 'drag', 'position', 'specular'],
+        run: () => {
+          haptic?.('selection');
+          $popoverOpen.set(false);
+          setTimeout(startLightPlacer, 60);
+        }
+      }
+    });
+
     ctx.onDispose(() => {
-    releaseGrainTiles();
-      const styleEl = document.getElementById(STYLE_ELEMENT_ID);
+      stopLightPlacer();
+      releaseGrainTiles();
+        const styleEl = document.getElementById(STYLE_ELEMENT_ID);
       if (styleEl) styleEl.remove();
       const backdropEl = document.getElementById(BACKDROP_ELEMENT_ID);
       if (backdropEl) backdropEl.remove();
