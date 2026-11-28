@@ -199,6 +199,27 @@ const DEFAULT_CONFIG = {
 
 const MAX_LIGHTS = 6;
 
+/* Starter preset for first-time installs: the author's own "Glasswork" look.
+   Only seeded when no preset list has ever been saved, so deleting it sticks. */
+const STARTER_PRESETS = [
+  {
+    id: 'starter-glasswork',
+    name: 'Glasswork',
+    config: {
+      translucency: 44,
+      noise: 11,
+      noiseTone: 'mixed',
+      grainSize: 70,
+      lights: [
+      { id: 'l1', enabled: true, x: 52, y: 1, radius: 75, intensity: 25, temp: 45 },
+      { id: 'l2', enabled: true, x: 100, y: 100, radius: 39, intensity: 17, temp: -95 }
+      ],
+      composerGlass: false
+    }
+  }
+];
+
+
 /* Configs and presets saved before v1.2 stored exactly two lights as
    light1 / light2. Fold them into the lights list so old presets still load. */
 function normalizeConfig(cfg) {
@@ -1028,8 +1049,15 @@ function GlassSettingsPopover() {
                       ]
                     }),
 
+                    /* Empty state */
+                    presets.length === 0 && !savingPreset && jsx('p', {
+                      className: 'text-[10.5px] leading-snug text-white/40 px-0.5 select-none',
+                      style: { fontFamily: 'Space Grotesk, system-ui, sans-serif' },
+                      children: 'Tune the sliders, then save your look as a preset.'
+                    }),
+
                     /* Presets Pill Bar */
-                    jsx('div', {
+                    presets.length > 0 && jsx('div', {
                       className: 'flex flex-wrap gap-1',
                       children: presets.map(p => {
                         return jsxs('div', {
@@ -1255,7 +1283,7 @@ function GlassSettingsPopover() {
 export default {
   id: PLUGIN_ID,
   name: 'Hermes Glasswork',
-  version: '1.2.0',
+  version: '1.2.1',
   description: 'Full-Window Seamless Frosted Grain, Specular Lights & Pure Translucency for Hermes Desktop.',
   register(ctx) {
     if (!isMainChatWindow()) {
@@ -1274,6 +1302,8 @@ export default {
     const savedPresets = ctx.storage?.get?.(PRESETS_KEY, null);
     if (Array.isArray(savedPresets)) {
       $presets.set(savedPresets);
+    } else {
+      $presets.set(JSON.parse(JSON.stringify(STARTER_PRESETS)));
     }
 
     applyStyles($config.get());
