@@ -1,5 +1,5 @@
 /**
- * Apple Glass & Noise Studio for Hermes Desktop.
+ * Hermes Glasswork for Hermes Desktop.
  *
  * Exclusively enhances the Chat Window Backdrop:
  * - Unified Full-Window Frosted Grain Texture (including statusbar)
@@ -76,7 +76,11 @@ const DEFAULT_PRESETS = [
   }
 ];
 
+const CONFIG_KEY = 'hermes_glasswork_config';
+const PRESETS_KEY = 'hermes_glasswork_user_presets';
+
 const $config = atom(DEFAULT_CONFIG);
+const $popoverOpen = atom(false);
 const $presets = atom(DEFAULT_PRESETS);
 let pluginStorage = null;
 
@@ -271,7 +275,7 @@ function updateConfig(patch) {
   const next = { ...current, ...patch };
   $config.set(next);
   if (pluginStorage) {
-    pluginStorage.set('apple_glass_config', next);
+    pluginStorage.set(CONFIG_KEY, next);
   }
   applyStyles(next);
 }
@@ -294,7 +298,7 @@ function saveUserPreset(name) {
   const next = [...currentPresets, newPreset];
   $presets.set(next);
   if (pluginStorage) {
-    pluginStorage.set('apple_glass_user_presets', next);
+    pluginStorage.set(PRESETS_KEY, next);
   }
 }
 
@@ -303,7 +307,7 @@ function deleteUserPreset(presetId, e) {
   const next = $presets.get().filter(p => p.id !== presetId);
   $presets.set(next);
   if (pluginStorage) {
-    pluginStorage.set('apple_glass_user_presets', next);
+    pluginStorage.set(PRESETS_KEY, next);
   }
 }
 
@@ -467,7 +471,8 @@ function LightControlSection({ title, lightKey, light }) {
 function GlassSettingsPopover() {
   const cfg = useValue($config);
   const presets = useValue($presets);
-  const [open, setOpen] = useState(false);
+  const open = useValue($popoverOpen);
+  const setOpen = useCallback(next => $popoverOpen.set(Boolean(next)), []);
   const [savingPreset, setSavingPreset] = useState(false);
   const [presetInput, setPresetInput] = useState('');
 
@@ -494,8 +499,8 @@ function GlassSettingsPopover() {
         asChild: true,
         children: jsx('button', {
           type: 'button',
-          title: 'Apple Glass & Noise',
-          'aria-label': 'Apple Glass & Noise',
+          title: 'Hermes Glasswork',
+          'aria-label': 'Hermes Glasswork',
           className: 'inline-flex items-center gap-1.5 px-2 py-0.5 text-xs text-(--ui-text-secondary) hover:text-(--ui-text-primary) transition-colors cursor-pointer rounded select-none',
           onClick: () => haptic?.('selection'),
           children: [
@@ -751,7 +756,7 @@ function GlassSettingsPopover() {
 export default {
   id: PLUGIN_ID,
   name: 'Hermes Glasswork',
-  version: '1.0.0',
+  version: '1.0.1',
   description: 'Full-Window Seamless Frosted Grain, Specular Lights & Pure Translucency for Hermes Desktop.',
   register(ctx) {
     if (!isMainChatWindow()) {
@@ -762,12 +767,12 @@ export default {
 
     pluginStorage = ctx.storage;
 
-    const savedConfig = ctx.storage?.get?.('hermes_glasswork_config');
+    const savedConfig = ctx.storage?.get?.(CONFIG_KEY, null);
     if (savedConfig && typeof savedConfig === 'object') {
       $config.set({ ...DEFAULT_CONFIG, ...savedConfig });
     }
 
-    const savedPresets = ctx.storage?.get?.('hermes_glasswork_user_presets');
+    const savedPresets = ctx.storage?.get?.(PRESETS_KEY, null);
     if (savedPresets && Array.isArray(savedPresets) && savedPresets.length > 0) {
       $presets.set(savedPresets);
     }
@@ -791,8 +796,7 @@ export default {
         keywords: ['glass', 'noise', 'hermes', 'blur', 'grain', 'lights', 'visionos'],
         run: () => {
           haptic?.('selection');
-          const chipBtn = document.querySelector('[aria-label="Hermes Glasswork"]');
-          if (chipBtn) chipBtn.click();
+          $popoverOpen.set(true);
         }
       }
     });
