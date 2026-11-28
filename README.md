@@ -6,7 +6,8 @@ Give Hermes Desktop an organic, frosted-glass atmosphere inspired by VisionOS an
 
 ## Features
 
-- **Full-Window Seamless Grain**: Hardware-accelerated SVG fractal noise seamlessly blended across the entire chat window and status bar.
+- **Non-Repeating Film Grain**: Two independently generated random grain tiles with coprime sizes stack into a pattern with no visible repetition, across the entire chat window and status bar.
+- **Grain Tone & Size**: Choose `Mixed`, `Light`, or `Dark` grain, and scale it from fine (`0.5×`) to coarse film grain (`3×`). Coarse grain is re-rendered soft, not stretched.
 - **Dual Specular Light Points**: Two independent, customizable light refraction sources (`Light Point 1` & `Light Point 2`) with live `Pos X`, `Pos Y`, `Radius`, and `Intensity` controls.
 - **Pure Non-Breaking Translucency**: Thins chrome layers without breaking window alpha channels or washing out contrast.
 - **Custom User Presets**: Create, save, name, and delete your own visual presets with one click.
@@ -25,6 +26,8 @@ Once installed, reload desktop plugins via `Cmd + K` → **Reload desktop plugin
 
 Click the **Glass** button on the bottom-right status bar to open the settings popover:
 - **Grain Noise**: Controls the tactile texture density (0% - 70%).
+- **Grain Tone**: `Mixed` (light + dark specks), `Light` (frosted), or `Dark` (deep).
+- **Grain Size**: Grain scale from `0.5×` to `3×`.
 - **Translucency (Glass)**: Adjusts how much of your desktop background shines through (0% - 85%).
 - **Specular Lights**: Toggle Light Point 1 and Light Point 2 to position atmospheric highlights across your workspace.
 - **Presets**: Save your favorite setups with **+ New Preset** or switch between configurations instantly.
