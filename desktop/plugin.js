@@ -363,6 +363,27 @@ function ensureBackdropElement() {
   return el;
 }
 
+/* Portal shell brand accent: the redesign paints its send button, composer
+   glow and selections from --portal-raw-accent (its own "Make it yours"
+   pick), not from the theme accent. Mirror our saved accent onto it so one
+   pick colours both. */
+function portalAccentCss(cfg) {
+  const hex = typeof cfg.accent === 'string' ? normalizeHex(cfg.accent) : null;
+  if (!hex) return '';
+  const n = parseInt(hex.slice(1), 16);
+  const lum = (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  const on = lum > 0.6 ? 'var(--portal-raw-navy)' : 'var(--portal-raw-white)';
+  return `
+    :root[data-shell='portal'],
+    :root[data-shell='portal'][data-portal-accent] {
+      --portal-raw-accent: ${hex} !important;
+      --portal-raw-accent-on: ${on} !important;
+      --portal-raw-accent-ink-light: ${hex} !important;
+      --portal-raw-accent-ink-dark: color-mix(in oklab, ${hex} 70%, white) !important;
+    }
+  `;
+}
+
 function applyStyles(cfg) {
   if (typeof document === 'undefined') return;
   if (!isMainChatWindow()) {
@@ -389,7 +410,7 @@ function applyStyles(cfg) {
 
 
   if (translucency === 0 && noise === 0 && activeLights.length === 0) {
-    styleEl.textContent = PANEL_CSS;
+    styleEl.textContent = PANEL_CSS + portalAccentCss(cfg);
     if (backdropEl) backdropEl.style.display = 'none';
     return;
   }
@@ -413,6 +434,7 @@ function applyStyles(cfg) {
 
   styleEl.textContent = `
     ${PANEL_CSS}
+    ${portalAccentCss(cfg)}
 
     html, :root {
       background-color: transparent !important;
@@ -1591,7 +1613,7 @@ function AccentSection({ cfg }) {
 export default {
   id: PLUGIN_ID,
   name: 'Hermes Glasswork',
-  version: '1.3.1',
+  version: '1.3.2',
   description: 'Full-Window Seamless Frosted Grain, Specular Lights & Pure Translucency for Hermes Desktop.',
   register(ctx) {
     if (!isMainChatWindow()) {

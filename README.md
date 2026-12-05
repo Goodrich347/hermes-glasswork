@@ -14,7 +14,7 @@ Give Hermes Desktop an organic, frosted-glass atmosphere inspired by VisionOS an
 - **Custom User Presets**: Create, save, name, and delete your own visual presets with one click.
 - **Works with the new Portal shell**: Punches through the redesign's opaque artwork/veil layers so the glass reaches the chat stage and the sidebar too; the composer keeps its own native positioning.
 - **Hermes Tint**: Bring back the app's own colour layer at any opacity (0% = fully clear).
-- **Saved Accent Color**: OKLCH picker, hex field and swatches for the theme accent. The pick is saved (presets carry it) and re-applied whenever the app resets its preview accent; `Reset` returns to the theme's own.
+- **Saved Accent Color**: OKLCH picker, hex field and swatches for the theme accent. The pick is saved (presets carry it) and re-applied whenever the app resets its preview accent; On the Portal shell it also drives the shell's brand accent (send button, composer glow, selections). `Reset` returns to the theme's own.
 - **Native Integration**: Status bar chip plus Command Palette commands (`Hermes Glasswork Settings`, `Hermes Glasswork: Place Lights on Screen`).
 
 ## Installation
