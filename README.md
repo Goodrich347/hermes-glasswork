@@ -12,7 +12,9 @@ Give Hermes Desktop an organic, frosted-glass atmosphere inspired by VisionOS an
 - **Place on Screen**: Drag lights directly on the window, scroll over a light to resize it, `Esc` to finish.
 - **Pure Non-Breaking Translucency**: Thins chrome layers without breaking window alpha channels or washing out contrast.
 - **Custom User Presets**: Create, save, name, and delete your own visual presets with one click.
-- **Frosted Input Dock**: Optional glass styling for the composer area with specular rim lighting.
+- **Works with the new Portal shell**: Punches through the redesign's opaque artwork/veil layers so the glass reaches the chat stage and the sidebar too; the composer keeps its own native positioning.
+- **Hermes Tint**: Bring back the app's own colour layer at any opacity (0% = fully clear).
+- **Saved Accent Color**: OKLCH picker, hex field and swatches for the theme accent. The pick is saved (presets carry it) and re-applied whenever the app resets its preview accent; `Reset` returns to the theme's own.
 - **Native Integration**: Status bar chip plus Command Palette commands (`Hermes Glasswork Settings`, `Hermes Glasswork: Place Lights on Screen`).
 
 ## Installation
@@ -30,6 +32,8 @@ Click the **Glass** button on the bottom-right status bar to open the settings p
 - **Grain Tone**: `Mixed` (light + dark specks), `Light` (frosted), or `Dark` (deep).
 - **Grain Size**: Grain scale from `0.5×` to `3×`.
 - **Translucency (Glass)**: Adjusts how much of your desktop background shines through (0% - 85%).
+- **Hermes Tint**: Opacity of Hermes' own colour layer over the chat and sidebar (0% - 100%).
+- **Accent Color**: Expand the section to pick an accent; it stays saved across launches.
 - **Specular Lights**: **Add Light** for more highlights (up to 6), `×` to remove one, and tint each from cool to warm with **Color**.
 - **Place on Screen**: Position lights by dragging them on the window instead of using sliders.
 - **Presets**: Save your favorite setups with **+ New Preset** or switch between them instantly. New installs start with one starter preset, **Glasswork** (the author's own look); delete it and it stays gone. Each preset has a separate delete button, with a 6-second **Undo** for the last delete. Presets from earlier versions still load.

@@ -6,7 +6,6 @@
  * - Pure Non-Breaking Glass Translucency
  * - Dual Specular Light Points with dedicated X/Y/Radius/Intensity controls
  * - Fully user-managed presets (create, save, apply, and delete your own presets)
- * - Optional Frosted Glass Input Composer
  * - Clean English-only modern VisionOS/Raycast UI
  */
 
@@ -20,9 +19,16 @@ import {
   PopoverContent,
   PopoverTrigger,
   STATUSBAR_AREAS,
-  useValue
+  useValue,
+  $accentOverride,
+  setAccentOverride,
+  normalizeHex,
+  hexToOklch,
+  oklchToHex,
+  oklchToSrgb255,
+  maxChroma
 } from '@hermes/plugin-sdk';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { jsx, jsxs } from 'react/jsx-runtime';
 
 const PLUGIN_ID = 'hermes-glasswork';
@@ -186,15 +192,16 @@ function releaseGrainTiles() {
 }
 
 const DEFAULT_CONFIG = {
+  accent: null,
   translucency: 45,
+  hermesTint: 0,
   noise: 28,
   noiseTone: 'mixed',
   grainSize: 100,
   lights: [
     { id: 'l1', enabled: true, x: 50, y: 0, radius: 75, intensity: 14, temp: 0 },
     { id: 'l2', enabled: false, x: 80, y: 80, radius: 60, intensity: 10, temp: 0 }
-  ],
-  composerGlass: true
+  ]
 };
 
 /* Panel controls (sliders, preset delete). Kept even when every effect is
@@ -258,8 +265,7 @@ const STARTER_PRESETS = [
       lights: [
       { id: 'l1', enabled: true, x: 52, y: 1, radius: 75, intensity: 25, temp: 45 },
       { id: 'l2', enabled: true, x: 100, y: 100, radius: 39, intensity: 17, temp: -95 }
-      ],
-      composerGlass: false
+      ]
     }
   }
 ];
@@ -373,7 +379,7 @@ function applyStyles(cfg) {
   }
 
   const backdropEl = ensureBackdropElement();
-  const { translucency, noise, composerGlass } = cfg;
+  const { translucency, noise } = cfg;
   const activeLights = (cfg.lights || []).filter(l => l?.enabled && (l.intensity || 0) > 0);
   const noiseTone = ['mixed', 'light', 'dark'].includes(cfg.noiseTone) ? cfg.noiseTone : 'mixed';
   const grainScale = Math.max(50, Math.min(300, Number(cfg.grainSize) || 100)) / 100;
@@ -382,7 +388,7 @@ function applyStyles(cfg) {
   const tileB = GRAIN_TILE_B;
 
 
-  if (translucency === 0 && noise === 0 && activeLights.length === 0 && !composerGlass) {
+  if (translucency === 0 && noise === 0 && activeLights.length === 0) {
     styleEl.textContent = PANEL_CSS;
     if (backdropEl) backdropEl.style.display = 'none';
     return;
@@ -391,6 +397,7 @@ function applyStyles(cfg) {
   if (backdropEl) backdropEl.style.display = 'block';
 
   const transPct = Math.max(0, Math.min(85, translucency));
+  const tintPct = Math.max(0, Math.min(100, Number(cfg.hermesTint) || 0));
   const noiseOpac = (Math.max(0, Math.min(80, noise)) / 100).toFixed(2);
 
   // Build radial gradients for enabled light spots
@@ -403,19 +410,6 @@ function applyStyles(cfg) {
     ? `background: ${gradients.join(', ')} !important;`
     : 'background: none !important;';
 
-  const composerRule = composerGlass
-    ? `
-    /* Apple Frosted Glass Composer Dock */
-    [data-slot="composer-root"],
-    [data-slot="composer-dock"] [data-slot="composer-root"] {
-      background: color-mix(in srgb, var(--ui-bg-chrome, #1c2026) 72%, transparent) !important;
-      backdrop-filter: blur(28px) saturate(190%) contrast(105%) !important;
-      -webkit-backdrop-filter: blur(28px) saturate(190%) !important;
-      border: 1px solid rgba(255, 255, 255, 0.16) !important;
-      box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.2), 0 16px 40px rgba(0, 0, 0, 0.28) !important;
-    }
-  `
-    : '';
 
   styleEl.textContent = `
     ${PANEL_CSS}
@@ -486,13 +480,40 @@ function applyStyles(cfg) {
     }
 
     /* Ensure chat content remains cleanly above the noise backdrop */
-    [data-slot="aui_thread-content"],
-    [data-slot="composer-dock"] {
+    [data-slot="aui_thread-content"] {
       position: relative !important;
       z-index: 1 !important;
     }
+    /* The app positions the dock itself (absolute bottom-0 / fixed when
+       popped out); forcing position:relative throws it out of the viewport. */
+    [data-slot="composer-dock"] {
+      z-index: 30 !important;
+    }
 
-    ${composerRule}
+    /* New "portal" shell (Dec 2026 update): it repaints opaque artwork + a
+       ~94% veil on the workspace, the chat stage, the sidebar and the
+       composer floor. Punch through them so the glass/grain/lights reach the
+       whole window; "Hermes Tint" brings the app's own colour layer back at
+       an adjustable opacity (0 = fully clear). */
+    :root[data-shell='portal'] [data-contrib-shell],
+    :root[data-shell='portal'] [data-chat-surface],
+    :root[data-shell='portal'] [data-slot='composer-bounds'],
+    :root[data-shell='portal'] [data-slot='page-toolbar'],
+    :root[data-shell='portal'] [data-slot='aui_sticky-prompt-edge'] {
+      background: transparent !important;
+      background-color: transparent !important;
+    }
+    :root[data-shell='portal'] [data-tree-group][data-window-top] {
+      background: color-mix(in srgb, var(--portal-surface-stage) ${tintPct}%, transparent) !important;
+    }
+    :root[data-shell='portal'] .portal-sidebar,
+    :root[data-shell='portal'] [data-page-surface] .page-sidebar-panel {
+      background: color-mix(in srgb, var(--portal-sidebar-background) ${tintPct}%, transparent) !important;
+    }
+    /* No fade/gradient floor under the composer. */
+    :root[data-shell='portal'] [data-slot='composer-dock'][data-redesigned-composer]:not([data-popped-out])::before {
+      content: none !important;
+    }
   `;
 }
 
@@ -504,6 +525,7 @@ function updateConfig(patch, persist = true) {
     pluginStorage.set(CONFIG_KEY, next);
   }
   applyStyles(next);
+  if ('accent' in patch && typeof syncAccent === 'function') syncAccent();
 }
 
 function persistConfig() {
@@ -1007,6 +1029,8 @@ function GlassSettingsPopover() {
         sideOffset: 8,
         className: 'w-[320px] p-0 border border-white/10 shadow-2xl rounded-2xl overflow-hidden',
         style: {
+          width: 320,
+          maxWidth: 320,
           background: 'rgba(22, 25, 32, 0.98)',
           color: '#f3f4f6',
           fontFamily: 'Space Grotesk, -apple-system, system-ui, sans-serif',
@@ -1126,6 +1150,7 @@ function GlassSettingsPopover() {
                     /* Presets Pill Bar */
                     presets.length > 0 && jsx('div', {
                       className: 'flex flex-wrap gap-1',
+                      style: { display: 'flex', flexWrap: 'wrap', gap: 4, maxWidth: '100%' },
                       children: presets.map(p => {
                         /* Two sibling buttons, not a button inside a clickable
                            pill: a near-miss on delete can no longer apply the
@@ -1141,6 +1166,7 @@ function GlassSettingsPopover() {
                                 updateConfig(normalizeConfig(p.config));
                               },
                               className: 'truncate max-w-[96px] py-1 pl-2 pr-1.5 text-[10px] font-medium text-white/70 hover:text-white cursor-pointer',
+                              style: { maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
                               children: p.name
                             }),
                             jsx('button', {
@@ -1259,9 +1285,38 @@ function GlassSettingsPopover() {
                           className: 'hermes-ag-slider'
                         })
                       ]
+                    }),
+
+                    /* Hermes Tint: opacity of the app's own colour layer (portal shell) */
+                    jsxs('div', {
+                      className: 'flex flex-col gap-1.5',
+                      children: [
+                        jsxs('div', {
+                          className: 'flex items-center justify-between text-[11px]',
+                          children: [
+                            jsx('span', { className: 'text-white/75 font-medium', children: 'Hermes Tint' }),
+                            jsx('span', {
+                              className: 'text-white/90 font-mono text-[11px] px-1.5 py-0.5 rounded bg-white/[0.06]',
+                              children: `${cfg.hermesTint ?? 0}%`
+                            })
+                          ]
+                        }),
+                        jsx('input', {
+                          type: 'range',
+                          min: 0,
+                          max: 100,
+                          value: cfg.hermesTint ?? 0,
+                          onChange: e => updateConfig({ hermesTint: Number(e.target.value) }),
+                          className: 'hermes-ag-slider',
+                          'aria-label': 'Hermes Tint'
+                        })
+                      ]
                     })
                   ]
                 }),
+
+                /* Accent colour (saved, re-asserted when the app resets it) */
+                jsx(AccentSection, { cfg }),
 
                 /* Specular Lights Section (any number of lights, up to MAX_LIGHTS) */
                 jsxs('div', {
@@ -1318,36 +1373,6 @@ function GlassSettingsPopover() {
                       ]
                     })
                   ]
-                }),
-
-                /* Modern Toggle for Composer */
-                jsxs('div', {
-                  className: 'pt-2.5 border-t border-white/[0.08] flex items-center justify-between px-0.5',
-                  children: [
-                    jsx('span', {
-                      className: 'text-[11px] font-medium text-white/75 select-none',
-                      children: 'Frosted Input Dock'
-                    }),
-                    jsx('button', {
-                      type: 'button',
-                      role: 'switch',
-                      'aria-checked': cfg.composerGlass,
-                      onClick: () => {
-                        haptic?.('selection');
-                        updateConfig({ composerGlass: !cfg.composerGlass });
-                      },
-                      className: cn(
-                        'w-8 h-4 rounded-full transition-colors relative cursor-pointer p-0.5',
-                        cfg.composerGlass ? 'bg-(--ui-accent, #0a84ff)' : 'bg-white/20'
-                      ),
-                      children: jsx('div', {
-                        className: cn(
-                          'w-3 h-3 rounded-full bg-white transition-transform shadow-sm',
-                          cfg.composerGlass ? 'translate-x-4' : 'translate-x-0'
-                        )
-                      })
-                    })
-                  ]
                 })
               ]
             })
@@ -1358,10 +1383,215 @@ function GlassSettingsPopover() {
   });
 }
 
+
+/* ── Accent colour (replaces the separate accent-picker plugin) ──────────────
+   The app treats $accentOverride as an unsaved preview: its own theme flows
+   (persistAccent, the look preview, theme switches) reset it to null, which
+   is why the old picker's colour kept "jumping" back. We keep the pick in
+   our config (so presets carry it too) and re-assert it whenever something
+   else clears or replaces the override. null = the theme's own accent. */
+const ACCENT_SWATCHES = ['#8c7db3', '#0053FD', '#4a84fe', '#8250df', '#bf3989', '#196d31', '#bc4c00', '#e5484d'];
+const ACC_FIELD_W = 224;
+const ACC_FIELD_H = 110;
+const ACC_CHROMA_MAX = 0.33;
+let accentReassertTimer = null;
+
+function wantedAccent() {
+  const a = $config.get().accent;
+  return typeof a === 'string' ? normalizeHex(a) : null;
+}
+
+function syncAccent() {
+  const want = wantedAccent();
+  const cur = $accentOverride.get();
+  if (want && (cur || '').toLowerCase() !== want.toLowerCase()) setAccentOverride(want);
+  if (!want && cur) setAccentOverride(null);
+}
+
+function watchAccent() {
+  return $accentOverride.listen(v => {
+    const want = wantedAccent();
+    if (!want || (v || '').toLowerCase() === want.toLowerCase()) return;
+    clearTimeout(accentReassertTimer);
+    accentReassertTimer = setTimeout(syncAccent, 120);
+  });
+}
+
+const accClamp01 = n => Math.min(1, Math.max(0, n));
+function useAccDrag(onMove) {
+  const ref = useRef(null);
+  const moveRef = useRef(onMove);
+  moveRef.current = onMove;
+  const onPointerDown = useCallback(event => {
+    const box = ref.current;
+    if (!box) return;
+    const emit = (x, y) => {
+      const r = box.getBoundingClientRect();
+      moveRef.current(accClamp01((x - r.left) / r.width), accClamp01((y - r.top) / r.height));
+    };
+    emit(event.clientX, event.clientY);
+    const move = e => emit(e.clientX, e.clientY);
+    const stop = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', stop);
+      updateConfig({}, true);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', stop);
+  }, []);
+  return { onPointerDown, ref };
+}
+
+function AccentField({ lch, onPick }) {
+  const canvas = useRef(null);
+  const drag = useAccDrag((x, y) => onPick(1 - y, x * ACC_CHROMA_MAX));
+  useEffect(() => {
+    const ctx2 = canvas.current?.getContext('2d');
+    if (!ctx2) return;
+    const img = ctx2.createImageData(ACC_FIELD_W, ACC_FIELD_H);
+    for (let y = 0; y < ACC_FIELD_H; y += 1) {
+      const l = 1 - y / (ACC_FIELD_H - 1);
+      for (let x = 0; x < ACC_FIELD_W; x += 1) {
+        const rgb = oklchToSrgb255({ l, c: (x / (ACC_FIELD_W - 1)) * ACC_CHROMA_MAX, h: lch.h });
+        const i = (y * ACC_FIELD_W + x) * 4;
+        if (rgb) { img.data[i] = rgb[0]; img.data[i + 1] = rgb[1]; img.data[i + 2] = rgb[2]; img.data[i + 3] = 255; }
+        else img.data[i + 3] = 0;
+      }
+    }
+    ctx2.clearRect(0, 0, ACC_FIELD_W, ACC_FIELD_H);
+    ctx2.putImageData(img, 0, 0);
+  }, [lch.h]);
+  return jsxs('div', {
+    onPointerDown: drag.onPointerDown,
+    ref: drag.ref,
+    style: { position: 'relative', width: '100%', height: ACC_FIELD_H, borderRadius: 6, overflow: 'hidden', cursor: 'crosshair' },
+    children: [
+      jsx('canvas', { ref: canvas, width: ACC_FIELD_W, height: ACC_FIELD_H, style: { display: 'block', width: '100%', height: '100%' } }),
+      jsx('div', { style: {
+        position: 'absolute', width: 12, height: 12, borderRadius: 999, border: '2px solid #fff',
+        boxShadow: '0 0 0 1px rgba(0,0,0,.6)', pointerEvents: 'none', transform: 'translate(-50%, -50%)',
+        left: `${(lch.c / ACC_CHROMA_MAX) * 100}%`, top: `${(1 - lch.l) * 100}%`
+      } })
+    ]
+  });
+}
+
+function AccentHueRail({ lch, onPick }) {
+  const drag = useAccDrag(x => onPick(x * 360));
+  const gradient = useMemo(() => {
+    const stops = [];
+    for (let i = 0; i <= 36; i += 1) {
+      const h = (i / 36) * 360;
+      stops.push(`${oklchToHex({ l: lch.l, c: Math.min(lch.c, maxChroma(lch.l, h)), h })} ${(i / 36) * 100}%`);
+    }
+    return `linear-gradient(to right, ${stops.join(', ')})`;
+  }, [lch.l, lch.c]);
+  return jsx('div', {
+    onPointerDown: drag.onPointerDown,
+    ref: drag.ref,
+    style: { position: 'relative', width: '100%', height: 12, borderRadius: 999, background: gradient, cursor: 'ew-resize' },
+    children: jsx('div', { style: {
+      position: 'absolute', top: '50%', width: 14, height: 14, borderRadius: 999, border: '2px solid #fff',
+      boxShadow: '0 0 0 1px rgba(0,0,0,.6)', pointerEvents: 'none', transform: 'translate(-50%, -50%)',
+      left: `${(lch.h / 360) * 100}%`
+    } })
+  });
+}
+
+function AccentSection({ cfg }) {
+  const accent = typeof cfg.accent === 'string' ? cfg.accent : null;
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(accent || '');
+  const fallbackLch = { l: 0.6, c: 0.08, h: 290 };
+  const [lch, setLch] = useState(() => (accent && hexToOklch(accent)) || fallbackLch);
+  const dragging = useRef(false);
+  useEffect(() => {
+    if (dragging.current) return;
+    setText(accent || '');
+    if (accent) setLch(hexToOklch(accent) || fallbackLch);
+  }, [accent]);
+  const pick = (hex, persist = true) => {
+    const h = hex === null ? null : normalizeHex(hex);
+    if (hex !== null && !h) return;
+    updateConfig({ accent: h }, persist);
+    syncAccent();
+  };
+  const fromLch = next => {
+    dragging.current = true;
+    setLch(next);
+    const hex = oklchToHex(next);
+    setText(hex);
+    pick(hex, false);
+    requestAnimationFrame(() => { dragging.current = false; });
+  };
+  return jsxs('div', {
+    className: 'flex flex-col gap-2 pt-2 border-t border-white/[0.06]',
+    children: [
+      jsxs('div', {
+        className: 'flex items-center justify-between text-[11px]',
+        children: [
+          jsxs('button', {
+            type: 'button',
+            onClick: () => setOpen(!open),
+            className: 'flex items-center gap-1.5 text-white/75 font-medium hover:text-white cursor-pointer',
+            children: [
+              jsx('i', { className: `codicon codicon-chevron-${open ? 'down' : 'right'}`, style: { fontSize: 11 } }),
+              'Accent Color'
+            ]
+          }),
+          jsxs('div', {
+            className: 'flex items-center gap-1.5',
+            children: [
+              jsx('span', { style: { width: 12, height: 12, borderRadius: 999, background: accent || 'var(--ui-accent, #888)', border: '1px solid rgba(255,255,255,.25)' } }),
+              jsx('span', { className: 'text-white/90 font-mono text-[11px] px-1.5 py-0.5 rounded bg-white/[0.06]', children: accent || 'Theme' })
+            ]
+          })
+        ]
+      }),
+      open && jsx(AccentField, { lch, onPick: (l, c) => fromLch({ ...lch, l, c }) }),
+      open && jsx(AccentHueRail, { lch, onPick: h => fromLch({ ...lch, h }) }),
+      open && jsxs('div', {
+        className: 'flex items-center gap-1.5',
+        children: [
+          jsx('input', {
+            value: text,
+            placeholder: '#rrggbb',
+            spellCheck: false,
+            onChange: e => {
+              setText(e.target.value);
+              if (normalizeHex(e.target.value)) pick(e.target.value);
+            },
+            className: 'flex-1 min-w-0 rounded-md px-2 py-1 font-mono text-[11px] uppercase text-white/90',
+            style: { background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', outline: 'none' }
+          }),
+          jsx('button', {
+            type: 'button',
+            onClick: () => { haptic?.('selection'); pick(null); },
+            className: 'text-[10.5px] font-medium px-2 py-1 rounded-md text-white/70 hover:text-white cursor-pointer',
+            style: { background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)' },
+            title: 'Back to the theme\u2019s own accent',
+            children: 'Reset'
+          })
+        ]
+      }),
+      open && jsx('div', {
+        style: { display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: 4 },
+        children: ACCENT_SWATCHES.map(hex => jsx('button', {
+          type: 'button',
+          title: hex,
+          onClick: () => { haptic?.('selection'); pick(hex); },
+          style: { height: 20, borderRadius: 5, background: hex, cursor: 'pointer',
+            border: accent && accent.toLowerCase() === hex.toLowerCase() ? '2px solid #fff' : '1px solid rgba(255,255,255,.15)' }
+        }, hex))
+      })
+    ]
+  });
+}
+
 export default {
   id: PLUGIN_ID,
   name: 'Hermes Glasswork',
-  version: '1.2.2',
+  version: '1.3.0',
   description: 'Full-Window Seamless Frosted Grain, Specular Lights & Pure Translucency for Hermes Desktop.',
   register(ctx) {
     if (!isMainChatWindow()) {
@@ -1384,7 +1614,22 @@ export default {
       $presets.set(JSON.parse(JSON.stringify(STARTER_PRESETS)));
     }
 
+    /* One-time migration from the old accent-picker plugin's saved colour. */
+    if (!savedConfig || !('accent' in savedConfig)) {
+      try {
+        const old = JSON.parse(window.localStorage.getItem('hermes.plugin.accent.accent') || 'null');
+        const hex = typeof old === 'string' ? normalizeHex(old) : null;
+        if (hex) updateConfig({ accent: hex });
+      } catch {}
+    }
+
     applyStyles($config.get());
+    syncAccent();
+    const stopAccentWatch = watchAccent();
+    ctx.onDispose(() => {
+      clearTimeout(accentReassertTimer);
+      stopAccentWatch();
+    });
 
     /* Statusbar Chip */
     ctx.register({
