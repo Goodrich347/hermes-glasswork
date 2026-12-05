@@ -1591,7 +1591,7 @@ function AccentSection({ cfg }) {
 export default {
   id: PLUGIN_ID,
   name: 'Hermes Glasswork',
-  version: '1.3.0',
+  version: '1.3.1',
   description: 'Full-Window Seamless Frosted Grain, Specular Lights & Pure Translucency for Hermes Desktop.',
   register(ctx) {
     if (!isMainChatWindow()) {
@@ -1612,15 +1612,6 @@ export default {
       $presets.set(savedPresets);
     } else {
       $presets.set(JSON.parse(JSON.stringify(STARTER_PRESETS)));
-    }
-
-    /* One-time migration from the old accent-picker plugin's saved colour. */
-    if (!savedConfig || !('accent' in savedConfig)) {
-      try {
-        const old = JSON.parse(window.localStorage.getItem('hermes.plugin.accent.accent') || 'null');
-        const hex = typeof old === 'string' ? normalizeHex(old) : null;
-        if (hex) updateConfig({ accent: hex });
-      } catch {}
     }
 
     applyStyles($config.get());
